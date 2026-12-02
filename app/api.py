@@ -11,6 +11,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, BackgroundTasks
 from app.database import init_db, migrate_from_json
 from app.steam_history import prune_cached_item_orders_histogram
+from app.runtime_log import cleanup_runtime_logs
+from app.config_loader import load_app_config_validated
 init_db()
 migrate_from_json()
 prune_cached_item_orders_histogram()
@@ -20,6 +22,7 @@ from app.services.workers import (
     sync_account_region_worker,
     session_keepalive_worker,
     steam_cookie_refresh_worker,
+    runtime_log_maintenance_worker,
 )
 from app.services.task_queue import get_task_queue
 from app.state import log, request_stop
@@ -32,6 +35,15 @@ def _start_background_workers() -> None:
         if _bg_started:
             return
         _bg_started = True
+    try:
+        cfg = load_app_config_validated()
+        cleanup_runtime_logs(
+            retention_days=(cfg.get("system") or {}).get(
+                "runtime_log_retention_days", 7
+            )
+        )
+    except Exception:
+        pass
     q = get_task_queue()
     q.submit(sync_account_region_worker, name="sync_account_region", max_retries=3, retry_base_delay=10.0)
     for fn in (
@@ -39,6 +51,7 @@ def _start_background_workers() -> None:
         exchange_rate_worker,
         session_keepalive_worker,
         steam_cookie_refresh_worker,
+        runtime_log_maintenance_worker,
     ):
         q.submit(fn, name=fn.__name__, max_retries=3, retry_base_delay=5.0)
 @asynccontextmanager

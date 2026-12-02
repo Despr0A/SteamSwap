@@ -17,6 +17,7 @@ def test_region_sync_is_submitted_before_long_running_workers(monkeypatch):
     from app import api
 
     submitted = []
+    cleaned = []
 
     class FakeQueue:
         def submit(self, fn, *args, name="", max_retries=0, retry_base_delay=0, **kwargs):
@@ -25,13 +26,44 @@ def test_region_sync_is_submitted_before_long_running_workers(monkeypatch):
 
     monkeypatch.setattr(api, "_bg_started", False)
     monkeypatch.setattr(api, "get_task_queue", lambda: FakeQueue())
+    monkeypatch.setattr(api, "cleanup_runtime_logs", lambda **kwargs: cleaned.append(kwargs))
+    monkeypatch.setattr(
+        api,
+        "load_app_config_validated",
+        lambda: {"system": {"runtime_log_retention_days": 7}},
+    )
 
     api._start_background_workers()
 
+    assert cleaned == [{"retention_days": 7}]
     assert submitted[0] == "sync_account_region"
     assert "session_keepalive_worker" in submitted
     assert "receive_worker" in submitted
     assert "listing_check_worker" not in submitted
+    assert "runtime_log_maintenance_worker" in submitted
+
+
+def test_startup_cleanup_failure_does_not_block_worker_registration(monkeypatch):
+    from app import api
+
+    submitted = []
+
+    class FakeQueue:
+        def submit(self, fn, *args, name="", max_retries=0, retry_base_delay=0, **kwargs):
+            submitted.append(name or fn.__name__)
+
+    monkeypatch.setattr(api, "_bg_started", False)
+    monkeypatch.setattr(api, "get_task_queue", lambda: FakeQueue())
+    monkeypatch.setattr(api, "load_app_config_validated", lambda: {})
+
+    def fail_cleanup(**kwargs):
+        raise OSError("log directory unavailable")
+
+    monkeypatch.setattr(api, "cleanup_runtime_logs", fail_cleanup)
+
+    api._start_background_workers()
+
+    assert "runtime_log_maintenance_worker" in submitted
 
 
 def test_wait_for_server_ready_probes_localhost_for_wildcard_host(monkeypatch):

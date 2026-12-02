@@ -104,6 +104,7 @@ DEFAULTS = {
         "timezone": "Asia/Shanghai",
         "timezone_offset_minutes": 480,
         "ui_scale": "0.7",
+        "runtime_log_retention_days": 7,
     },
     "proxy_pool": {
         "enabled": False,
@@ -226,6 +227,24 @@ def _validate_ranges(cfg: dict) -> dict:
             system["timezone_offset_minutes"] = int(parsed_offset)
         except (TypeError, ValueError, OverflowError):
             system["timezone_offset_minutes"] = None
+
+    retention = system.get("runtime_log_retention_days", 7)
+    try:
+        if isinstance(retention, bool):
+            raise ValueError("boolean retention")
+        parsed_retention = int(float(retention))
+        if float(retention) != parsed_retention:
+            warnings.warn(
+                "[config] system.runtime_log_retention_days 必须为整数，已截取小数部分"
+            )
+        if parsed_retention < 0:
+            warnings.warn(
+                "[config] system.runtime_log_retention_days 不能为负数，已修正为0"
+            )
+            parsed_retention = 0
+        system["runtime_log_retention_days"] = parsed_retention
+    except (TypeError, ValueError, OverflowError):
+        system["runtime_log_retention_days"] = 7
 
     return cfg
 

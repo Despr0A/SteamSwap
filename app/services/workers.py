@@ -25,8 +25,10 @@ from app.config_loader import (
 from app.notify import send_pushplus
 from app.inventory_cs2 import scan_cs2_inventory
 from app.accounts import get_current_account, list_accounts, update_account
+from app.runtime_log import cleanup_runtime_logs
 _worker_alert_last: dict = {}  
 _WORKER_ALERT_COOLDOWN = 3600  
+_RUNTIME_LOG_MAINTENANCE_INTERVAL_SECONDS = 3600
 def _worker_alert(worker_name: str, error: Exception) -> None:
     """发送 PushPlus 告警，每个 worker 每小时至多发一次。"""
     now = time.time()
@@ -44,6 +46,21 @@ def _worker_alert(worker_name: str, error: Exception) -> None:
         log(f"[{worker_name}] 异常告警已发送", "info", category="alert")
     except Exception:
         pass
+
+
+def runtime_log_maintenance_worker() -> None:
+    while True:
+        try:
+            cfg = load_app_config_validated()
+            system = cfg.get("system") or {}
+            cleanup_runtime_logs(
+                retention_days=system.get("runtime_log_retention_days", 7)
+            )
+        except Exception:
+            pass
+        time.sleep(_RUNTIME_LOG_MAINTENANCE_INTERVAL_SECONDS)
+
+
 def _fetch_exchange_rates(base: str = "CNY", targets: Optional[list] = None) -> Optional[dict]:
     try:
         import requests

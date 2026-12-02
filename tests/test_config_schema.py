@@ -120,6 +120,22 @@ def test_reference_price_guard_defaults_require_two_observations():
     assert result["pipeline"]["reference_price_observation_only"] is False
 
 
+def test_runtime_log_retention_defaults_to_seven_days():
+    result = validate_and_fill({}, DEFAULTS)
+
+    assert result["system"]["runtime_log_retention_days"] == 7
+
+
+def test_runtime_log_retention_is_a_nonnegative_integer():
+    cfg = merge(DEFAULTS, {"system": {"runtime_log_retention_days": 2.5}})
+
+    with warnings.catch_warnings(record=True):
+        warnings.simplefilter("always")
+        result = _validate_ranges(cfg)
+
+    assert result["system"]["runtime_log_retention_days"] == 2
+
+
 def test_reference_price_guard_range_is_validated():
     cfg = merge(
         DEFAULTS,

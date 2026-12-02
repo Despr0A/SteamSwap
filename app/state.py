@@ -5,6 +5,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Deque, List, Optional
 from utils.diagnostics import redact, redact_text
+from app.runtime_log import append_runtime_log
 from app.database import (
     db_append_purchase,
     db_clear_transactions,
@@ -121,7 +122,7 @@ class State:
     ) -> None:
         with self._lock:
             self._log_seq += 1
-            self._log.append({
+            entry = {
                 "id": self._log_seq,
                 "t": time.time(),
                 "level": level,
@@ -130,7 +131,12 @@ class State:
                 "flow_id": flow_id or "",
                 **({"diagnostic": redact(diagnostic)} if diagnostic else {}),
                 **({"report": redact(report)} if report else {}),
-            })
+            }
+            self._log.append(entry)
+        try:
+            append_runtime_log(entry)
+        except Exception:
+            pass
     def get_log(self, since_idx: int = 0) -> list:
         with self._lock:
             out = list(self._log)
