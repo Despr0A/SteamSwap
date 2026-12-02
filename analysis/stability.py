@@ -77,11 +77,10 @@ def _safe_volume(item: list) -> int:
         return int(item[2]) if isinstance(item[2], str) else int(item[2])
     except (ValueError, TypeError):
         return 0
-def _linear_regression_slope(ys: List[float]) -> Optional[float]:
+def _linear_regression_slope(xs: List[int], ys: List[float]) -> Optional[float]:
     n = len(ys)
     if n < 2:
         return None
-    xs = list(range(n))
     sum_x = sum(xs)
     sum_y = sum(ys)
     sum_xy = sum(x * y for x, y in zip(xs, ys))
@@ -90,14 +89,13 @@ def _linear_regression_slope(ys: List[float]) -> Optional[float]:
     if denom == 0:
         return None
     return (n * sum_xy - sum_x * sum_y) / denom
-def _linear_regression_r_squared(ys: List[float]) -> Optional[float]:
+def _linear_regression_r_squared(xs: List[int], ys: List[float]) -> Optional[float]:
     n = len(ys)
     if n < 2:
         return None
-    slope = _linear_regression_slope(ys)
+    slope = _linear_regression_slope(xs, ys)
     if slope is None:
         return None
-    xs = list(range(n))
     mean_x = statistics.mean(xs)
     mean_y = statistics.mean(ys)
     intercept = mean_y - slope * mean_x
@@ -126,16 +124,11 @@ def _analyze_market_status(
         else:
             return STATUS_FALLING
     return STATUS_STABLE
-def _daily_avg_prices_last_n(
-    dt_prices: List[Tuple[datetime, float]], n: int = SLOPE_DAYS
-) -> List[float]:
+def _prices_by_day(dt_prices: List[Tuple[datetime, float]]) -> List[List[float]]:
     by_day: dict = defaultdict(list)
     for dt, p in dt_prices:
         by_day[dt.date()].append(p)
-    daily = [(d, statistics.mean(ps)) for d, ps in sorted(by_day.items())]
-    if len(daily) <= n:
-        return [p for _, p in daily]
-    return [p for _, p in daily[-n:]]
+    return [by_day[day] for day in sorted(by_day)]
 def analyze_by_time(
     history: Optional[list],
     days: int = 30,
@@ -195,18 +188,28 @@ def analyze_by_time(
     ref_price = vwap if (use_vwap and vwap is not None) else avg
     stdev = statistics.stdev(clean_prices) if len(clean_prices) > 1 else 0
     cv = stdev / avg if avg > 0 else 0
-    daily_last = _daily_avg_prices_last_n(dt_prices_cny, n=slope_days)
-    daily_30 = _daily_avg_prices_last_n(dt_prices_cny, n=min(30, days))
+    prices_by_day = _prices_by_day(dt_prices_cny)
+    daily_means = [statistics.mean(points) for points in prices_by_day]
+    daily_last = daily_means[-slope_days:]
+    daily_30 = daily_means[-min(30, days):]
     ma7 = _ema(daily_last, span=slope_days) if daily_last else 0.0
     ma30 = _ema(daily_30, span=min(30, days)) if daily_30 else 0.0
     bb_stdev = statistics.stdev(daily_30) if len(daily_30) > 1 else 0.0
     min_band = ma30 * 0.02
     bb_upper = ma30 + max(2 * bb_stdev, min_band)
     bb_lower = ma30 - max(2 * bb_stdev, min_band)
-    slope = _linear_regression_slope(daily_last)
+    # Use the CV inliers for the trend, keeping gaps when an entire day is filtered.
+    price_min, price_max = min(clean_prices), max(clean_prices)
+    trend_days, trend_prices = [], []
+    for day_index, points in enumerate(prices_by_day[-slope_days:]):
+        inliers = [p for p in points if price_min <= p <= price_max]
+        if inliers:
+            trend_days.append(day_index)
+            trend_prices.append(statistics.mean(inliers))
+    slope = _linear_regression_slope(trend_days, trend_prices)
     if slope is None:
         slope = 0.0
-    r_squared = _linear_regression_r_squared(daily_last)
+    r_squared = _linear_regression_r_squared(trend_days, trend_prices)
     if r_squared is None:
         r_squared = 0.0
     cv_filter_enabled = cv_threshold < 1
@@ -222,10 +225,10 @@ def analyze_by_time(
             interpolated = 0.08 - ratio * 0.04
             actual_cv_threshold = interpolated
     reasons = []
-    if len(daily_last) < 5:
+    if len(trend_prices) < 5:
         status = STATUS_UNKNOWN
         is_stable = False
-        reasons.append(f"近{slope_days}天均价点仅{len(daily_last)}个(需>=5)")
+        reasons.append(f"近{slope_days}天均价点仅{len(trend_prices)}个(需>=5)")
     else:
         status = _analyze_market_status(
             slope, r_squared,
@@ -256,8 +259,6 @@ def analyze_by_time(
             is_stable = False
             reasons.append(f"趋势异常({status})")
 
-    price_min = min(clean_prices)
-    price_max = max(clean_prices)
     percentile_ceil = price_percentile_ceil_rising if status == STATUS_RISING else price_percentile_ceil
     price_percentile: Optional[float] = None
     if current_price is not None and price_max > price_min:
