@@ -57,6 +57,32 @@ def test_price_report_has_formula_ttl_and_linked_network_result(candidate):
     assert logs == []  # Item details are contained in one report.
 
 
+def test_steam_sell_orders_failure_is_reported_as_network_error(candidate, monkeypatch):
+    monkeypatch.setattr(
+        steps,
+        "_fetch_steam_sell_data",
+        lambda *args, **kwargs: (None, "Steam orderbook connection failed"),
+    )
+    reports, network = [], []
+
+    selected, failed = steps.pick_stable_item(
+        [candidate],
+        {"pipeline": {"max_discount": 0.7}},
+        SimpleNamespace(fetch_history=lambda *a, **k: {"history": [["date", 100, "1"]]}),
+        object(),
+        lambda: False,
+        item_report_fn=reports.append,
+        network_report_fn=network.append,
+    )
+
+    assert selected is None
+    assert failed == {1}
+    assert reports[0]["decision"] == "network_error"
+    assert reports[0]["reason"] == "steam_sell_orders_unavailable"
+    assert network[-1]["operation"] == "steam.sell_orders"
+    assert network[-1]["status"] == "failed"
+
+
 def test_report_survives_state_export_restore_with_redaction(monkeypatch, tmp_path):
     import json
     from pathlib import Path

@@ -1231,7 +1231,7 @@ def pick_stable_item(
                 add_item_check("steam_sell_orders", "failed", error=steam_error or "unknown")
                 if item_log:
                     item_log(f"[稳定性] 预检未通过: 无法获取 Steam 卖单信息：{steam_error or '未知原因'}", "warn")
-                emit_item_report("wait", "steam_sell_orders_unavailable", "warn")
+                emit_item_report("network_error", "steam_sell_orders_unavailable", "warn")
                 if gid:
                     stability_failed.add(gid)
                 if failure_delay > 0:

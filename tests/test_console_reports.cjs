@@ -49,6 +49,18 @@ test('report values and failure diagnostics are escaped and searchable', () => {
   assert.equal(ui.run('_filteredLogLines().length'), 0);
 });
 
+test('network errors have a dedicated outcome label and filter', () => {
+  const ui = consoleContext();
+  ui.run(`logLines = [{id:1, report:{layer:'item', item:'Item', decision:'network_error'}}]; renderLogFull();`);
+  assert.match(ui.output.innerHTML, /网络问题/);
+  ui.controls['log-outcome'].value = 'network_error';
+  ui.run('renderLogFull()');
+  assert.match(ui.output.innerHTML, /网络问题/);
+  ui.controls['log-outcome'].value = 'wait';
+  ui.run('renderLogFull()');
+  assert.equal(ui.output.innerHTML, '');
+});
+
 test('polling retains report, flow, and diagnostic fields for download', async () => {
   const ui = consoleContext();
   ui.run(`fetchJson = async () => ({lines:[{id:7, msg:'done', category:'item_report', flow_id:'flow',

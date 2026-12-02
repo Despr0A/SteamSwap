@@ -5,7 +5,7 @@ let autoScroll = (localStorage.getItem('autoScroll') || '1') === '1';
 const reportLabels = {
   item: "饰品", goods_id: "BUFF 商品编号", market_hash_name: "Steam 市场名",
   report_id: "本次检查编号", request_id: "请求编号", flow_id: "流水线编号",
-  pass: "通过", reject: "拒绝", wait: "暂缓", observe: "仅观测", success: "读取成功",
+  pass: "通过", reject: "拒绝", wait: "暂缓", network_error: "网络问题", observe: "仅观测", success: "读取成功",
   failed: "读取失败", ready: "已就绪", fresh: "有效", stale: "已过期或时间无效", error: "异常",
   history_data: "历史数据", reference_freshness: "卖单快照时效", reference_price: "参考价计算",
   max_discount: "成本率检查", reference_stability: "参考价稳定性", sell_pressure: "卖压检查",
