@@ -374,11 +374,14 @@
           <h1 class="page-title" id="page-title-display">仪表盘</h1>
           <p class="page-description" id="page-description">从配置到执行，在一个工作区掌握交易流程。</p>
         </div>
-        <div class="status-indicator" id="status-pill" role="status" aria-live="polite" aria-label="任务运行状态">
-          <div class="status-dot-pulse"></div>
-          <span id="status-text" class="status-text">初始化中</span>
-          <span class="separator">/</span>
-          <span id="last-updated" class="status-time">--:--</span>
+        <div class="header-actions">
+          <div class="status-indicator" id="status-pill" role="status" aria-live="polite" aria-label="任务运行状态">
+            <div class="status-dot-pulse"></div>
+            <span id="status-text" class="status-text">初始化中</span>
+            <span class="separator">/</span>
+            <span id="last-updated" class="status-time">--:--</span>
+          </div>
+          <button id="btn-quit" class="btn btn-danger" type="button" aria-label="终止程序" title="终止程序并停止所有后台任务">终止程序</button>
         </div>
       </header>
 
@@ -398,7 +401,6 @@
             </div>
           </div>
           <div class="control-actions">
-            <button id="btn-quit" class="btn btn-ghost">退出程序</button>
             <button id="btn-stop" class="btn btn-secondary">停止运行</button>
             <button id="btn-observe" class="btn btn-secondary" title="读取 Steam 历史成交和卖单数据，仅记录参考价">仅观测</button>
             <span class="btn-hover-anchor">
@@ -480,6 +482,7 @@
                 </svg>
                 <input id="accounts-search" type="text" placeholder="搜索用户名 / Steam ID" aria-label="搜索账号" />
               </div>
+              <button id="btn-verify-all-accounts" class="btn btn-secondary btn-sm" type="button">验证全部</button>
               <button id="btn-add-account" class="btn btn-primary btn-sm">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                   aria-hidden="true">
@@ -495,7 +498,7 @@
         <div class="accounts-guide-callout" id="accounts-guide-callout">
           <div class="agu-steps">
             <div class="agu-step"><span class="agu-num">1</span> 点击「<strong>添加</strong>」填写 Steam 用户名/密码</div>
-            <div class="agu-step"><span class="agu-num">2</span> 点击账号卡片上的「<strong>验证</strong>」自动登录获取 Cookie</div>
+            <div class="agu-step"><span class="agu-num">2</span> 点击「<strong>验证全部</strong>」或账号卡片上的「<strong>验证</strong>」自动登录获取 Cookie</div>
             <div class="agu-step"><span class="agu-num">3</span> 返回仪表盘点击「<strong>启动任务</strong>」开始运行</div>
           </div>
           <button class="agu-close" id="btn-agu-close" title="关闭">✕</button>

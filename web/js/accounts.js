@@ -4,6 +4,100 @@ let accountsCurrentId = null;
 let selectedAccountId = null;
 let accountEditId = null;
 let accountsSearchTerm = '';
+let accountsVerifyAllRunning = false;
+
+async function verifyAccount(accountId, options = {}) {
+  const btn = options.button || null;
+  const origText = btn?.textContent;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "验证中…";
+  }
+  try {
+    const r = await fetchJson(API + "/accounts/" + accountId + "/verify", { method: "POST" });
+    if (r.ok) {
+      if (options.showToast !== false) toast("验证通过", r.message || "可自动登录");
+      if (options.refresh !== false) refreshAccounts();
+      return { ok: true, status: r.status || "auto_ok", message: r.message || "验证通过" };
+    }
+    if (r.status === "need_2fa") {
+      if (options.showToast !== false) toast(r.message || "需要二次验证");
+      if (options.openManualLogin !== false) {
+        showReloginModal("steam");
+        const btnOpen = el("relogin-btn-open");
+        if (btnOpen) btnOpen.click();
+      }
+    } else if (r.status === "network_error") {
+      if (options.showToast !== false) toast("Steam 网络连接失败", r.message || "请检查加速器或代理设置");
+    } else if (options.showToast !== false) {
+      toast("验证未通过", r.message || "请检查账号密码");
+    }
+    return { ok: false, status: r.status || "error", message: r.message || "验证失败" };
+  } catch (err) {
+    if (options.showToast !== false) toast("验证失败", err.message || "");
+    return { ok: false, status: "error", message: err.message || "验证失败" };
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origText || "验证";
+    }
+  }
+}
+
+async function verifyAllAccounts() {
+  if (accountsVerifyAllRunning) return;
+  const btn = el("btn-verify-all-accounts");
+  if (!btn) return;
+  accountsVerifyAllRunning = true;
+  const origText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "验证中…";
+  let successCount = 0;
+  let failedCount = 0;
+  let manualAccountId = null;
+  try {
+    if (!accountsCache.length) await refreshAccounts();
+    const accounts = accountsCache.slice();
+    if (!accounts.length) {
+      toast("暂无账号", "请先添加 Steam 账号");
+      return;
+    }
+    for (const account of accounts) {
+      const result = await verifyAccount(account.id, {
+        refresh: false,
+        showToast: false,
+        openManualLogin: false,
+      });
+      if (result.ok) successCount += 1;
+      else {
+        failedCount += 1;
+        if (result.status === "need_2fa" && !manualAccountId) manualAccountId = account.id;
+      }
+    }
+    if (manualAccountId) {
+      try {
+        await fetchJson(API + "/accounts/" + manualAccountId + "/set_current", { method: "POST" });
+      } catch (_) {
+        // Keep the batch result even if selecting the account for manual login fails.
+      }
+    }
+    await refreshAccounts();
+    toast(
+      failedCount ? "批量验证完成" : "全部验证通过",
+      `成功 ${successCount} 个，失败 ${failedCount} 个`
+    );
+    if (manualAccountId) {
+      showReloginModal("steam");
+      const btnOpen = el("relogin-btn-open");
+      if (btnOpen) btnOpen.click();
+    }
+  } finally {
+    accountsVerifyAllRunning = false;
+    btn.disabled = false;
+    btn.textContent = origText || "验证全部";
+  }
+}
+
 function renderAccountDetail(acc, currentId) {
   const detail = el("account-detail");
   if (!detail) return;
@@ -107,33 +201,11 @@ function renderAccountDetail(acc, currentId) {
     }
   });
   detail.querySelector("#btn-acc-verify")?.addEventListener("click", async (e) => {
+    if (accountsVerifyAllRunning) return;
     const btn = e.currentTarget;
     const id = btn?.dataset?.id;
     if (!id) return;
-    const origText = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = "验证中…";
-    try {
-      const r = await fetchJson(API + "/accounts/" + id + "/verify", { method: "POST" });
-      if (r.ok) {
-        toast("验证通过", r.message || "可自动登录");
-        refreshAccounts();
-      } else if (r.status === "need_2fa") {
-        toast(r.message || "需要二次验证");
-        showReloginModal("steam");
-        const btnOpen = el("relogin-btn-open");
-        if (btnOpen) btnOpen.click();
-      } else if (r.status === "network_error") {
-        toast("Steam 网络连接失败", r.message || "请检查加速器或代理设置");
-      } else {
-        toast("验证未通过", r.message || "请检查账号密码");
-      }
-    } catch (err) {
-      toast("验证失败", err.message || "");
-    } finally {
-      btn.disabled = false;
-      btn.textContent = origText || "验证";
-    }
+    await verifyAccount(id, { button: btn });
   });
 }
 async function saveManualCookie(type, cookies) {

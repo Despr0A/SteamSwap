@@ -297,6 +297,7 @@ function bindEvents() {
   el("btn-fail")?.addEventListener("click", () => confirmPayment(false));
   el("btn-copy-pay")?.addEventListener("click", copyPayLink);
   el("btn-add-account")?.addEventListener("click", () => openAccountForm());
+  el("btn-verify-all-accounts")?.addEventListener("click", verifyAllAccounts);
   el("account-form-cancel")?.addEventListener("click", closeAccountForm);
   el("account-form-save")?.addEventListener("click", saveAccountForm);
   el("accounts-search")?.addEventListener("input", (e) => {

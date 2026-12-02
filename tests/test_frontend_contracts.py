@@ -69,6 +69,7 @@ def test_account_controls_have_click_and_search_bindings():
     _, js = _frontend_sources()
 
     assert 'el("btn-add-account")?.addEventListener("click"' in js
+    assert 'el("btn-verify-all-accounts")?.addEventListener("click"' in js
     assert 'el("account-form-cancel")?.addEventListener("click"' in js
     assert 'el("account-form-save")?.addEventListener("click"' in js
     assert 'el("accounts-search")?.addEventListener("input"' in js
