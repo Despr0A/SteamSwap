@@ -104,7 +104,7 @@ def _fetch_and_filter_deals(ctx: PipelineContext, cfg: dict, retry_interval: int
             page=int(iflow_cfg.get("page_num", 1)),
             page_size=int(iflow_cfg.get("page_size", 200)),
             min_sell_price=str(iflow_cfg.get("min_price", 2)),
-            max_sell_price=int(iflow_cfg.get("max_price", 5000)),
+            max_sell_price=float(iflow_cfg.get("max_price", 5000)),
             min_transaction_count=str(iflow_cfg.get("min_volume", 200)),
         )
         ctx.debug(f"[详细流程] SteamDT 请求参数: page={q.page} pageSize={q.page_size} minPrice={q.min_sell_price} maxPrice={q.max_sell_price} minTx={q.min_transaction_count}")

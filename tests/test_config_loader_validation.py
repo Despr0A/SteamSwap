@@ -62,6 +62,20 @@ def test_save_app_config_validated_applies_range_validation(monkeypatch):
     assert saved["buff"]["price_tolerance"] == 0.0
 
 
+def test_save_app_config_validated_preserves_decimal_iflow_price_bounds(monkeypatch):
+    from app import config_loader
+
+    saved = {}
+    monkeypatch.setattr(config_loader, "save_app_config", lambda data: saved.update(data))
+
+    config_loader.save_app_config_validated(
+        {"iflow": {"min_price": 0.5, "max_price": 2.5}}
+    )
+
+    assert saved["iflow"]["min_price"] == 0.5
+    assert saved["iflow"]["max_price"] == 2.5
+
+
 def test_update_app_config_validated_merges_partial_sections(monkeypatch):
     from app import config_loader
 

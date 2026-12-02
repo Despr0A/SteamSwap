@@ -11,7 +11,7 @@ class SteamDTQueryParams:
     purchase_plan: str = ""
     sale_plan: str = "STEAM_SELL_PRICE"
     min_sell_price: str = "2"
-    max_sell_price: int = 5000
+    max_sell_price: float = 5000.0
     min_transaction_count: str = "200"
     platform_list: List[str] = field(default_factory=lambda: ["BUFF"])
     currency: str = "CNY"

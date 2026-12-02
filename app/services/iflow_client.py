@@ -58,7 +58,7 @@ class IflowClient:
             purchase_plan=p.get("purchase_plan", ""),
             sale_plan=p.get("sale_plan", "STEAM_SELL_PRICE"),
             min_sell_price=str(p.get("min_price", p.get("min_sell_price", "2"))),
-            max_sell_price=int(p.get("max_price", p.get("max_sell_price", 5000))),
+            max_sell_price=float(p.get("max_price", p.get("max_sell_price", 5000))),
             min_transaction_count=str(p.get("min_volume", p.get("min_transaction_count", "200"))),
             platform_list=platform_list,
             currency=p.get("currency", "CNY"),

@@ -52,6 +52,16 @@ def test_validate_iflow_min_price_zero_is_preserved():
     assert result["iflow"]["min_price"] == 0
 
 
+def test_validate_iflow_price_bounds_preserve_decimal_values():
+    result = validate_and_fill(
+        {"iflow": {"min_price": 0.5, "max_price": 2.5}},
+        DEFAULTS,
+    )
+
+    assert result["iflow"]["min_price"] == 0.5
+    assert result["iflow"]["max_price"] == 2.5
+
+
 def test_validate_缺少section用默认值():
     result = validate_and_fill({}, DEFAULTS)
     assert result["stability"]["cv_threshold"] == DEFAULTS["stability"]["cv_threshold"]
