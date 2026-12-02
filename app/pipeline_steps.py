@@ -58,6 +58,7 @@ def _history_failure_message(steam_client, market_hash_name: str, app_id: int = 
 
 STEAM_FEE_FACTOR = 1.15  # Steam take rate for calculating net proceeds
 BUFF_ORDERS_CACHE_TTL_SECONDS = 3.0
+DEFAULT_HELD_SAME_ITEM_TTL_DAYS = 7
 TIME_WINDOW_CLOSED = object()
 CURRENCY_QUANTUM = Decimal("0.01")
 
@@ -194,6 +195,41 @@ def _affordable_quantity(
     if remaining <= 0:
         return 0
     return max(0, int(remaining // price))
+
+
+def _count_active_same_item_holdings(
+    purchases: list,
+    item_name: str,
+    *,
+    ttl_days: Any = DEFAULT_HELD_SAME_ITEM_TTL_DAYS,
+    now: Optional[float] = None,
+) -> int:
+    """Count recent unsold purchases used by the per-item quantity guard."""
+    try:
+        ttl_seconds = max(0.0, float(ttl_days)) * 24 * 60 * 60
+    except (TypeError, ValueError):
+        ttl_seconds = DEFAULT_HELD_SAME_ITEM_TTL_DAYS * 24 * 60 * 60
+    cutoff = (time.time() if now is None else float(now)) - ttl_seconds
+    name = (item_name or "").strip()
+    count = 0
+    for purchase in purchases or []:
+        if not isinstance(purchase, dict):
+            continue
+        try:
+            sale_price = float(purchase.get("sale_price", 0) or 0)
+        except (TypeError, ValueError):
+            sale_price = 0.0
+        if sale_price > 0:
+            continue
+        if (purchase.get("name") or "").strip() != name:
+            continue
+        try:
+            purchased_at = float(purchase.get("at"))
+        except (TypeError, ValueError):
+            continue
+        if purchased_at >= cutoff:
+            count += 1
+    return count
 
 
 class _PurchaseAttemptStatus(Enum):
@@ -2179,11 +2215,22 @@ def lock_and_confirm_payment(
     item_name = market_hash_name
     if item_name and held_same_guard_enabled:
         purchases_snapshot = get_purchases()
-        holdings = [p for p in purchases_snapshot if not (p.get("sale_price") and float(p.get("sale_price", 0) or 0) > 0)]
-        held_same = sum(1 for p in holdings if (p.get("name") or "").strip() == item_name)
+        ttl_days = scfg.get(
+            "held_same_item_ttl_days",
+            DEFAULT_HELD_SAME_ITEM_TTL_DAYS,
+        )
+        held_same = _count_active_same_item_holdings(
+            purchases_snapshot,
+            item_name,
+            ttl_days=ttl_days,
+        )
         safe_limit = max(0, safe_limit - held_same)
         if log_fn and held_same > 0:
-            log_fn(f"[Buff]   → 已持有同名(英文) {held_same} 件，安全上限 {safe_limit + held_same} → {safe_limit}", "info")
+            log_fn(
+                f"[Buff]   → 最近{ttl_days}天内已购买同名(英文) {held_same} 件，"
+                f"安全上限 {safe_limit + held_same} → {safe_limit}",
+                "info",
+            )
     if safe_limit <= 0:
         if log_fn:
             log_fn("[Buff]   → 单品采购数量限制为0，跳过本件", "warn")

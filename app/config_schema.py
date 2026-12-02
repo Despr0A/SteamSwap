@@ -69,6 +69,9 @@ DEFAULTS = {
         "safe_purchase_low_price_threshold": 5.0,
         "safe_purchase_low_price_penalty": 0.5,
         "safe_purchase_low_price_hard_cap": 30,
+        # Historical purchase rows temporarily reduce the same-item cap.
+        # They expire automatically because sale status is not maintained here.
+        "held_same_item_ttl_days": 7,
         "sell_pressure_orders_n": 5,
         "sell_pressure_threshold": 2.0,
         "receive_poll_interval_seconds": 30,

@@ -207,10 +207,10 @@ BUILTIN_MODULES: Dict[str, Dict[str, Any]] = {
     },
     "guard.held_same_item_guard": {
         "id": "guard.held_same_item_guard",
-        "name": "同名持仓扣减",
+        "name": "近期同名持仓扣减",
         "category": "guard.purchase_limit",
         "strategy_types": ["buy"],
-        "description": "采购上限会扣除当前已持有的同名饰品数量，避免继续加仓同一品种。",
+        "description": "采购上限会扣除有效期内已购买的同名饰品数量，避免短期内重复加仓。",
         "params_schema": {},
     },
     "guard.target_balance": {
