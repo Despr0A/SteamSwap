@@ -110,9 +110,10 @@ def test_forced_relogin_does_not_reuse_existing_cookie(monkeypatch):
 
 
 @pytest.mark.parametrize("ratio, observation", [(0.8, False), (0.7, False), (0.68, False), (0.8, True)])
-def test_history_is_ready_before_price_checks_even_when_cost_ratio_is_high(monkeypatch, ratio, observation):
+def test_raw_discount_precheck_skips_history_when_candidate_cannot_pass(monkeypatch, ratio, observation, tmp_path):
     from app import pipeline_steps as steps
 
+    monkeypatch.setattr("app.reference_price._DB_PATH", tmp_path / "reference.db")
     calls = []
     enabled = {"buy.steam_sell_depth", "guard.max_discount", "guard.history_data_window"}
     monkeypatch.setattr(steps, "is_strategy_module_enabled", lambda config, side, module_id, default=True: module_id in enabled)
@@ -135,6 +136,8 @@ def test_history_is_ready_before_price_checks_even_when_cost_ratio_is_high(monke
         lambda: False, observation_only=observation,
     )
     assert selected is None
-    assert calls == ["history", "adjust"]
-    if not observation and ratio >= 0.7:
+    if observation or ratio < 0.7:
+        assert calls == ["history", "adjust"]
+    else:
+        assert calls == []
         assert 1 in failed

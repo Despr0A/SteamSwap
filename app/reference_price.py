@@ -46,6 +46,20 @@ def _connection() -> sqlite3.Connection:
     return conn
 
 
+def interrupt_reference_price_streak(market_hash_name: str, *, app_id: int = 730) -> None:
+    """A skipped historical adjustment breaks continuity between priced observations."""
+    conn = _connection()
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE steam_reference_prices SET stable_observations = 0 "
+                "WHERE cache_key = ? AND stable_observations > 0",
+                (_cache_key(market_hash_name, app_id),),
+            )
+    finally:
+        conn.close()
+
+
 def observe_reference_price(
     market_hash_name: str,
     price: Any,
@@ -104,9 +118,12 @@ def observe_reference_price(
             }
 
         previous_price = float(row[0])
-        previous_observations = max(1, int(row[1]))
+        previous_observations = max(0, int(row[1]))
         change_ratio = abs(current_price - previous_price) / max(previous_price, 1e-9)
-        if change_ratio <= max_change_ratio:
+        if previous_observations == 0:
+            observations = 1
+            reason = "上次跳过历史校正，重新累计观测"
+        elif change_ratio <= max_change_ratio:
             observations = previous_observations + 1
             reason = "参考价连续观测稳定"
         else:

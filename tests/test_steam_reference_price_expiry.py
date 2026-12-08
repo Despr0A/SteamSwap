@@ -30,7 +30,7 @@ def test_sell_reference_freshness_boundaries(monkeypatch, fetched_at, ttl, reque
 
 
 @pytest.mark.parametrize("history_enabled", [False, True])
-def test_stale_reference_reads_history_before_pressure_and_reuses_it(monkeypatch, history_enabled):
+def test_candidate_runs_pressure_before_history_when_raw_discount_can_pass(monkeypatch, history_enabled):
     from app import pipeline_steps as steps
 
     calls = []
@@ -55,17 +55,18 @@ def test_stale_reference_reads_history_before_pressure_and_reuses_it(monkeypatch
         SimpleNamespace(analyze=lambda *a, **k: {"valid": False}), lambda: False,
     )
     assert (selected is None) is history_enabled
-    assert calls == ["history", "pressure"]
+    assert calls == ["pressure", "history"]
 
 
-def test_stale_reference_missing_history_rejects_before_other_checks(monkeypatch):
+def test_raw_discount_rejects_before_history(monkeypatch, tmp_path):
     from app import pipeline_steps as steps
 
     monkeypatch.setattr(steps, "_fetch_steam_sell_data", lambda *a, **k: ({"smart_price": 100.0}, None))
-    monkeypatch.setattr(steps, "_check_sell_pressure_precheck", lambda *a: pytest.fail("history must be fetched first"))
+    monkeypatch.setattr("app.reference_price._DB_PATH", tmp_path / "reference.db")
+    calls = []
+    monkeypatch.setattr(steps, "_check_sell_pressure_precheck", lambda *a: calls.append("pressure") or True)
     monkeypatch.setattr(steps, "set_status", lambda *a, **k: None)
     monkeypatch.setattr(steps, "jittered_sleep", lambda *a: None)
-    calls = []
     selected, failed = steps.pick_stable_item(
         [{"goods_id": 1, "name": "Item", "min_price": 80}],
         {"pipeline": {"max_discount": 0.7}},
@@ -74,7 +75,7 @@ def test_stale_reference_missing_history_rejects_before_other_checks(monkeypatch
     )
     assert selected is None
     assert failed == {1}
-    assert calls == ["history"]
+    assert calls == ["pressure"]
 
 
 @pytest.mark.parametrize("source", ["action", "ssr", "histogram", "unknown"])

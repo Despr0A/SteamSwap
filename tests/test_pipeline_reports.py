@@ -6,7 +6,8 @@ from app import pipeline_steps as steps
 
 
 @pytest.fixture
-def candidate(monkeypatch):
+def candidate(monkeypatch, tmp_path):
+    monkeypatch.setattr("app.reference_price._DB_PATH", tmp_path / "reference.db")
     monkeypatch.setattr(steps, "set_status", lambda *a, **k: None)
     monkeypatch.setattr(steps, "jittered_sleep", lambda *a, **k: None)
     monkeypatch.setattr(steps, "_check_reference_price_stability", lambda *a, **k: True)
@@ -55,6 +56,59 @@ def test_price_report_has_formula_ttl_and_linked_network_result(candidate):
     assert price["comparison"] == "<"
     assert price["estimated_ratio"] == pytest.approx(0.92)
     assert logs == []  # Item details are contained in one report.
+
+
+def test_raw_discount_rejection_skips_history(candidate):
+    reports, network = [], []
+    history_calls = []
+    candidate["min_price"] = 80
+
+    def fetch_history(*args, **kwargs):
+        history_calls.append(True)
+        pytest.fail("history should be skipped after raw discount rejection")
+
+    selected, failed = steps.pick_stable_item(
+        [candidate], {"pipeline": {"max_discount": 0.7}},
+        SimpleNamespace(fetch_history=fetch_history),
+        object(),
+        lambda: False,
+        item_report_fn=reports.append,
+        network_report_fn=network.append,
+    )
+
+    assert selected is None
+    assert failed == {1}
+    assert history_calls == []
+    assert reports[0]["reason"] == "max_discount"
+    reference = next(c for c in reports[0]["checks"] if c["check"] == "reference_price")
+    assert reference["source"] == "smart_price_precheck"
+    assert reference["estimated_ratio"] == pytest.approx(0.92)
+
+
+def test_raw_discount_pass_still_runs_history_and_final_adjusted_check(candidate, monkeypatch):
+    reports = []
+    history_calls = []
+    candidate["min_price"] = 60
+
+    def fetch_history(*args, **kwargs):
+        history_calls.append(True)
+        return {"history": [["Oct 10 2026 01: +0", 100, "20"]], "currency": "CNY"}
+
+    monkeypatch.setattr(steps, "_adjust_ref_price_for_daily_high", lambda *args, **kwargs: 90.0)
+    selected, failed = steps.pick_stable_item(
+        [candidate], {"pipeline": {"max_discount": 0.7}},
+        SimpleNamespace(fetch_history=fetch_history),
+        object(),
+        lambda: False,
+        item_report_fn=reports.append,
+    )
+
+    assert selected is None
+    assert failed == {1}
+    assert history_calls == [True]
+    assert reports[0]["reason"] == "max_discount"
+    assert reports[0]["checks"][-1]["check"] == "max_discount"
+    assert reports[0]["checks"][-1]["estimated_ratio"] == pytest.approx(60 / 90 * 1.15)
 
 
 def test_steam_sell_orders_failure_is_reported_as_network_error(candidate, monkeypatch):
@@ -109,8 +163,7 @@ def test_report_survives_state_export_restore_with_redaction(monkeypatch, tmp_pa
 
 
 @pytest.mark.parametrize("age", [0, 43199, 43200, 50000, None])
-@pytest.mark.parametrize("cost", [10, 80])
-def test_history_cache_or_refresh_precedes_every_price_check(monkeypatch, tmp_path, candidate, age, cost):
+def test_history_cache_or_refresh_is_reused_for_candidates_that_can_pass(monkeypatch, tmp_path, candidate, age):
     from app import steam_history
     from app.services import steam_client
 
@@ -131,7 +184,7 @@ def test_history_cache_or_refresh_precedes_every_price_check(monkeypatch, tmp_pa
     monkeypatch.setattr(steps, "_adjust_ref_price_for_daily_high", adjust)
     client = steam_client.SteamClient()
     reports, network = [], []
-    candidate["min_price"] = cost
+    candidate["min_price"] = 10
     selected, _ = steps.pick_stable_item(
         [candidate], {"pipeline": {"max_discount": 0.7}}, client,
         SimpleNamespace(analyze=lambda history, **k: received.append(history) or {"valid": True, "is_stable": True}),
@@ -140,10 +193,9 @@ def test_history_cache_or_refresh_precedes_every_price_check(monkeypatch, tmp_pa
     refreshed = age is None or age >= 43200
     assert len(remote_calls) == int(refreshed)
     assert received[0][-1] == (new if refreshed else old)["history"][-1]
-    assert (selected is not None) == (cost == 10)
-    if cost == 10:
-        assert received[1] is received[0]  # Pricing and analysis share one snapshot.
-    history_report = network[0]
+    assert selected is not None
+    assert received[1] is received[0]  # Pricing and analysis share one snapshot.
+    history_report = next(r for r in network if r["operation"] == "steam.price_history")
     assert history_report["source"] == ("refresh" if refreshed else "database_cache")
     saved = steam_history.get_price_history("Item", now=now)
     assert saved["history"] == received[0]

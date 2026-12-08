@@ -31,6 +31,7 @@ from app.services.buff_auth import get_buff_auth_lock
 from app.reference_price import (
     DEFAULT_MAX_CHANGE_RATIO,
     DEFAULT_REQUIRED_OBSERVATIONS,
+    interrupt_reference_price_streak,
     observe_reference_price,
 )
 from app.notify import (
@@ -1022,7 +1023,7 @@ def pick_stable_item(
     network_report_fn: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> Tuple[Optional[Dict[str, Any]], Set[int]]:
     # 遍历候选饰品，返回第一个通过所有检测的
-    # 先由历史服务复用有效缓存或刷新数据库，再共用这份数据做参考价和稳定性检查。
+    # 通过卖单折扣预检后，参考价修正和稳定性检查共用一份历史行情。
     stability_cfg = config.get("stability", {})
     stability_days = int(stability_cfg.get("days", 30))
     cv_threshold = float(stability_cfg.get("cv_threshold", 0.05))
@@ -1208,15 +1209,22 @@ def pick_stable_item(
         est_ratio: Optional[float] = None
         ref_price_est: Optional[float] = None
 
-        if observation_only or need_steam or history_analysis_enabled:
-            history_data = fetch_history_for_report("candidate_checks")
-            if not history_data.get("history"):
-                item_log(f"历史成交数据不可用，暂缓该饰品：{_history_failure_message(steam_client, market_hash_name)}", "warn")
-                emit_item_report("wait", "history_unavailable", "warn")
-                if gid:
-                    stability_failed.add(gid)
-                if failure_delay > 0:
-                    jittered_sleep(failure_delay)
+        def read_candidate_history():
+            data = fetch_history_for_report("candidate_checks")
+            if data.get("history"):
+                return data
+            item_log(f"历史成交数据不可用，暂缓该饰品：{_history_failure_message(steam_client, market_hash_name)}", "warn")
+            emit_item_report("wait", "history_unavailable", "warn")
+            if gid:
+                stability_failed.add(gid)
+            if failure_delay > 0:
+                jittered_sleep(failure_delay)
+            return None
+
+        precheck_discount = need_steam and max_discount is not None and not observation_only
+        if (need_steam or history_analysis_enabled) and not precheck_discount:
+            history_data = read_candidate_history()
+            if history_data is None:
                 continue
 
         if need_steam:
@@ -1270,8 +1278,31 @@ def pick_stable_item(
                     jittered_sleep(failure_delay)
                 continue
 
-            # 3. 计算智能价和预估比例
-            smart_price = steam_sell_data.get("smart_price")
+            if precheck_discount:
+                # 日内修正只会下调参考价，原始比例已经超限时无需拉历史。
+                if smart_price and smart_price > 0 and plan_price and plan_price > 0:
+                    raw_ratio = (plan_price / smart_price) * STEAM_FEE_FACTOR
+                    if raw_ratio >= float(max_discount):
+                        if pipeline_cfg.get("reference_price_guard_enabled", True):
+                            interrupt_reference_price_streak(market_hash_name, app_id=730)
+                        item_log(f"[稳定性] 卖单原始成本率 {raw_ratio:.4f} 已达上限 {max_discount}，跳过历史查询", "warn")
+                        add_item_check("reference_price", "ready", source="smart_price_precheck",
+                                       original_reference_price=smart_price, reference_price=smart_price,
+                                       plan_price=plan_price, estimated_ratio=raw_ratio,
+                                       fee_factor=STEAM_FEE_FACTOR, comparison="<", limit=max_discount)
+                        add_item_check("max_discount", "reject", estimated_ratio=raw_ratio, limit=max_discount,
+                                       reference_price=smart_price, plan_price=plan_price)
+                        emit_item_report("reject", "max_discount", "warn")
+                        if gid:
+                            stability_failed.add(gid)
+                        if failure_delay > 0:
+                            jittered_sleep(failure_delay)
+                        continue
+                history_data = read_candidate_history()
+                if history_data is None:
+                    continue
+
+            # 3. 共用历史快照计算修正后的参考价和预估比例
             if smart_price is not None and smart_price > 0 and plan_price and plan_price > 0:
                 ref_price_est = _adjust_ref_price_for_daily_high(
                     market_hash_name, smart_price, config, item_log,

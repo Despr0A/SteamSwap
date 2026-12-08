@@ -49,3 +49,24 @@ def test_reference_price_app_ids_are_isolated(tmp_path, monkeypatch):
 
     assert result["first_seen"] is True
     assert result["stable"] is False
+
+
+def test_fast_discount_rejection_breaks_only_that_items_reference_streak(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app import pipeline_steps as steps, reference_price
+
+    monkeypatch.setattr(reference_price, "_DB_PATH", tmp_path / "reference.db")
+    for name in ("Item", "Other"):
+        reference_price.observe_reference_price(name, 100)
+    monkeypatch.setattr(steps, "set_status", lambda *a, **k: None)
+    monkeypatch.setattr(steps, "jittered_sleep", lambda *a: None)
+    monkeypatch.setattr(steps, "_fetch_steam_sell_data", lambda *a, **k: ({"smart_price": 150}, None))
+    reports = []
+    steps.pick_stable_item(
+        [{"name": "Item", "goods_id": 1, "min_price": 120}], {"pipeline": {"max_discount": 0.7}},
+        SimpleNamespace(), object(), lambda: False, item_report_fn=reports.append,
+    )
+    assert reports[0]["reason"] == "max_discount"
+    assert reference_price.observe_reference_price("Item", 100)["stable"] is False
+    assert reference_price.observe_reference_price("Other", 100)["stable"] is True
+    assert reference_price.observe_reference_price("Item", 101)["stable"] is True

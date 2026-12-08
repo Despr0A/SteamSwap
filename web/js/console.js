@@ -16,6 +16,7 @@ const reportLabels = {
   all_checks_passed: "全部候选检查通过", observation_only: "已记录参考价",
   source: "数据来源", memory_cache: "内存缓存", database_cache: "本地数据库", refresh: "刷新数据库",
   history_adjusted: "卖单参考价经有效历史数据校正", unknown: "未提供", local: "本地检查",
+  smart_price_precheck: "Steam 卖单原始参考价（折扣预检）",
   network_path: "网络查询流程（可能回退缓存）", fresh_local: "本地参考价",
   fetched_at: "原始采集时间", age_seconds: "数据年龄（秒）", ttl_seconds: "有效期（秒）",
   history_points: "可用历史点数", plan_price: "BUFF 候选价（元）",
