@@ -234,7 +234,7 @@ def test_browser_confirmation_updates_terminal(monkeypatch, capsys, confirmed):
     assert reader_finished.is_set()
     assert current.get_pending_payment() is None
     output = capsys.readouterr().out
-    assert ("已收到付款确认，继续处理订单" if confirmed else "已放弃本次采买，将跳过该饰品") in output
+    assert ("已收到付款确认，继续处理订单" if confirmed else "已放弃本次报价，后续降价再询问") in output
 
 
 @pytest.mark.parametrize("outcome", ["timeout", "stop", "error"])

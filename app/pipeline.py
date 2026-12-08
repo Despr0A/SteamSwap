@@ -136,10 +136,10 @@ def _process_deals_for_target(
     skipped_this_round: set,
     stability_failed_this_round: set,
     is_time_allowed=None,
-    abandoned_goods_ids=None,
+    declined_unit_prices=None,
 ):
-    if abandoned_goods_ids is None:
-        abandoned_goods_ids = set()
+    if declined_unit_prices is None:
+        declined_unit_prices = {}
     acc = current_acc
     bought = total_bought
     n_filtered = len(filtered)
@@ -171,7 +171,7 @@ def _process_deals_for_target(
         chosen, new_stability_failed = pick_stable_item(
             filtered, cfg, steam_client, analyzer, ctx.is_stop_requested,
             log_fn=ctx.log,
-            exclude_goods_ids=failed_goods_ids | skipped_this_round | stability_failed_this_round | abandoned_goods_ids,
+            exclude_goods_ids=failed_goods_ids | skipped_this_round | stability_failed_this_round,
             buff_client=buyer,
             observation_only=observation_only,
             item_report_fn=getattr(ctx, "item_report", None),
@@ -214,6 +214,7 @@ def _process_deals_for_target(
             checkout_kwargs = {
                 "log_fn": buff_log,
                 "on_entering_payment": on_entering_payment,
+                "declined_unit_price": declined_unit_prices.get(chosen["goods_id"]),
             }
             if is_time_allowed is not None:
                 checkout_kwargs["is_time_allowed"] = time_window_is_open
@@ -226,11 +227,11 @@ def _process_deals_for_target(
                 ctx.state.append_purchase,
                 **checkout_kwargs,
             )
-        except PurchaseAbandoned:
-            gid = chosen.get("goods_id")
-            if gid is not None:
-                abandoned_goods_ids.add(gid)
-            ctx.log("已放弃本次采买，本次任务内跳过该饰品；请自行取消 BUFF 支付清单", "info", category="buff")
+        except PurchaseAbandoned as exc:
+            gid = chosen["goods_id"]
+            declined_unit_prices[gid] = exc.unit_price
+            skipped_this_round.add(gid)
+            ctx.log(f"已放弃单价 {exc.unit_price:.2f} 元的报价，后续降价再询问。请自行取消 BUFF 支付清单", "info", category="buff")
             continue
         except Exception as exc:
             committed_amount = float(
@@ -283,7 +284,6 @@ def _process_deals_for_target(
             gid = chosen.get("goods_id")
             if gid is not None:
                 skipped_this_round.add(gid)
-            ctx.log("单品采购数量限制不足，跳过本件", "warn", category="buff")
             continue
         if paid is SKIP_VERIFICATION_FAILED:
             gid = chosen.get("goods_id")
@@ -392,7 +392,7 @@ def _run_pipeline(config: dict) -> None:
     analyzer = StabilityAnalyzer(usd_to_cny=USD_TO_CNY_DEFAULT)
     buyer = None if observation_only else create_buff_client_from_config(cred_buff, cfg)
     failed_goods_ids_ttl: dict = {}
-    abandoned_goods_ids: set = set()
+    declined_unit_prices: dict = {}
 
     while True:
         if ctx.is_stop_requested():
@@ -470,7 +470,7 @@ def _run_pipeline(config: dict) -> None:
                 set(),
                 set(),
                 is_time_allowed=time_window_is_open,
-                abandoned_goods_ids=abandoned_goods_ids,
+                declined_unit_prices=declined_unit_prices,
             )
             if stopped is TIME_WINDOW_CLOSED:
                 continue

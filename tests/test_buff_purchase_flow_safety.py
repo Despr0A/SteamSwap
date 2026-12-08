@@ -445,7 +445,8 @@ def test_single_order_payment_cancel_does_not_lock_again(wait_result, stopped):
     assert purchases == []
 
 
-def test_browser_abandonment_continues_with_next_item_across_rounds(monkeypatch):
+@pytest.mark.parametrize("timeout", [False, True])
+def test_rejected_item_requires_a_lower_price_and_timeout_ends_run(monkeypatch, timeout):
     from app import state as state_module
     from app.routes import status
     from app.services.buff_checkout_guard import get_unresolved_checkout
@@ -453,23 +454,28 @@ def test_browser_abandonment_continues_with_next_item_across_rounds(monkeypatch)
     current = state_module.State()
     purchases = []
     locked = []
-    rejected = _item([{"id": "sell-1", "price": "10.0"}])
-    accepted = {**_item([{"id": "sell-2", "price": "10.0"}]), "goods_id": 456}
-    rounds = iter([([rejected], False), ([rejected, accepted], False)])
+    def offer(price, goods_id=123):
+        return {**_item([{"id": f"sell-{goods_id}", "price": str(price)}]), "goods_id": goods_id}
+
+    rounds = iter([
+        [offer(10)], [offer(10)], [offer(10.2)], [offer(9.5)],
+        [offer(9.6), offer(10, 456)], [offer(9)],
+    ])
 
     class BuffClient:
         _pay_method = "alipay"
 
-        def lock_and_get_pay_url(self, _game, goods_id, *_args):
-            locked.append(goods_id)
-            assert len(locked) <= 2, "abandoned goods must not be retried"
+        def lock_and_get_pay_url(self, _game, goods_id, _sell_id, price):
+            locked.append((goods_id, float(price)))
             return {"success": True, "order_id": str(goods_id), "pay_url": "https://pay.invalid/test"}
 
     original_wait = current.wait_payment_confirm
 
     def wait(**kwargs):
-        order_id = current.get_pending_payment()["order_id"]
-        status.api_confirm_payment(status.ConfirmBody(ok=order_id == "456"))
+        _, price = locked[-1]
+        if timeout and price == 9:
+            return original_wait(timeout_seconds=0)
+        status.api_confirm_payment(status.ConfirmBody(ok=price == 9))
         return original_wait(**kwargs)
 
     monkeypatch.setattr(state_module, "get_state", lambda: current)
@@ -485,7 +491,9 @@ def test_browser_abandonment_continues_with_next_item_across_rounds(monkeypatch)
     monkeypatch.setattr(pipeline_module, "StabilityAnalyzer", lambda **_kwargs: object())
     monkeypatch.setattr(pipeline_module, "get_proxy_manager", lambda: SimpleNamespace(is_proxy_enabled=lambda: False))
     monkeypatch.setattr(pipeline_module, "get_network_checker", lambda: SimpleNamespace(report_success=lambda: None))
-    monkeypatch.setattr(pipeline_module, "_fetch_and_filter_deals", lambda *_args: next(rounds))
+    monkeypatch.setattr(pipeline_module, "_fetch_and_filter_deals", lambda *_args: (next(rounds), False))
+    monkeypatch.setattr(pipeline_module, "jittered_sleep", lambda *_args: None)
+    monkeypatch.setattr(steps, "_fetch_smart_market_price", lambda *_args, **_kwargs: 20)
     monkeypatch.setattr(pipeline_module.PipelineContext, "wait_retry", lambda *_args: False)
     monkeypatch.setattr(pipeline_module, "pick_stable_item", lambda items, *_args, **kwargs: (
         next((item for item in items if item["goods_id"] not in kwargs["exclude_goods_ids"]), None), set(),
@@ -493,13 +501,30 @@ def test_browser_abandonment_continues_with_next_item_across_rounds(monkeypatch)
     monkeypatch.setattr(steps, "_start_console_payment_confirmation", lambda *_args: None)
     monkeypatch.setattr(steps, "_notify_windows_pending_order", lambda *_args: None)
 
-    pipeline_module._run_pipeline({"pipeline": {"target_balance": 10, "time_limit_enabled": False}})
+    pipeline_module._run_pipeline({"pipeline": {"target_balance": 10, "start_time_limit_enabled": False}})
 
-    assert locked == [123, 456]
-    assert [record["goods_id"] for record in purchases] == [456]
+    assert locked == [(123, 10), (123, 9.5), (456, 10), (123, 9)]
+    assert [record["price"] for record in purchases] == ([] if timeout else [9])
     assert current.get_pending_payment() is None
-    assert get_unresolved_checkout() is None
-    assert current.get_status()["status"] == "idle"
+    if timeout:
+        assert get_unresolved_checkout()["order_id"] == "123"
+        assert current.get_status()["step"] == "BUFF_ORDER_CREATED_PENDING"
+    else:
+        assert get_unresolved_checkout() is None
+        assert current.get_status()["status"] == "idle"
+
+
+def test_refresh_back_to_declined_price_skips_before_lock(monkeypatch):
+    freshness = iter([True, False])
+    monkeypatch.setattr(steps, "_buff_orders_cache_is_fresh", lambda *_args: next(freshness))
+    buyer = SimpleNamespace(get_sell_orders=lambda *_args: [{"id": "refreshed", "price": "10"}])
+    kwargs, pending, purchases = _checkout_args()
+    result = steps.lock_and_confirm_payment(
+        buyer, _item([{"id": "cached", "price": "9.99"}]), _config(),
+        declined_unit_price=10, **kwargs,
+    )
+    assert result is steps.SKIP_NO_FAILED
+    assert pending == purchases == []
 
 
 def test_rate_limit_is_not_swallowed_or_retried():
@@ -745,7 +770,7 @@ def test_batch_payment_cancel_does_not_fallback_to_single_order(wait_result, sto
 
     abandoned = wait_result is False and not stopped
     expected = steps.PurchaseAbandoned if abandoned else steps.PurchaseOrderCreatedPending
-    with pytest.raises(expected):
+    with pytest.raises(expected) as caught:
         steps.lock_and_confirm_payment(
             client,
             _item([
@@ -759,6 +784,7 @@ def test_batch_payment_cancel_does_not_fallback_to_single_order(wait_result, sto
     from app.services.buff_checkout_guard import get_unresolved_checkout
 
     if abandoned:
+        assert caught.value.unit_price == 10
         assert get_unresolved_checkout() is None
     else:
         assert get_unresolved_checkout()["batch_id"] == "batch-1"

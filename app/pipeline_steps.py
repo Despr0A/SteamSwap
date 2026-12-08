@@ -247,6 +247,10 @@ class _PurchaseAttemptStatus(Enum):
 class PurchaseAbandoned(RuntimeError):
     """The user declined this item and will cancel the payment externally."""
 
+    def __init__(self, unit_price: float):
+        super().__init__(f"用户放弃单价 {unit_price:.2f} 元的报价")
+        self.unit_price = unit_price
+
 
 class PurchaseFlowHalted(RuntimeError):
     """A checkout outcome that forbids any subsequent purchase write."""
@@ -1674,11 +1678,11 @@ def _do_payment_notify_and_wait(
         elif ok:
             terminal_result = "已收到付款确认，继续处理订单；无需再输入 y/n。"
         elif ok is False:
-            terminal_result = "已放弃本次采买，将跳过该饰品；请自行取消 BUFF 支付清单。"
+            terminal_result = "已放弃本次报价，后续降价再询问。请自行取消 BUFF 支付清单。"
         else:
-            terminal_result = "付款等待已超时，请核对订单状态。"
+            terminal_result = "付款等待已超时，本次任务终止。请核对订单状态。"
         if log_fn:
-            log_fn(f"[Buff]   → 用户确认={'成功' if ok else '取消/失败'}", "info")
+            log_fn(f"[Buff]   → {terminal_result}", "info")
         return ok
     finally:
         with email_confirmation_lock:
@@ -1715,7 +1719,7 @@ def _do_batch_wait_finalize_and_append(
     )
     if ok is False and not is_stop_requested():
         acknowledge_checkout(checkout_intent_id, reason="user_abandoned_payment")
-        raise PurchaseAbandoned("用户主动放弃本次采买")
+        raise PurchaseAbandoned(unit_price)
     if is_stop_requested() or not ok:
         update_checkout(
             expected_intent_id=checkout_intent_id,
@@ -1972,7 +1976,7 @@ def _do_wait_payment_and_append(
     )
     if ok is False and not is_stop_requested():
         acknowledge_checkout(checkout_intent_id, reason="user_abandoned_payment")
-        raise PurchaseAbandoned("用户主动放弃本次采买")
+        raise PurchaseAbandoned(unit_price)
     if is_stop_requested() or not ok:
         return None
     paid_at = time.time()
@@ -2057,6 +2061,7 @@ def lock_and_confirm_payment(
     log_fn: Optional[Callable[[str, str], None]] = None,
     on_entering_payment: Optional[Callable[[], None]] = None,
     is_time_allowed: Optional[Callable[[], bool]] = None,
+    declined_unit_price: Optional[float] = None,
 ) -> Optional[float]:
     buff_cfg = config.get("buff", {})
     game_buff = buff_cfg.get("game", "csgo")
@@ -2094,6 +2099,16 @@ def lock_and_confirm_payment(
         if log_fn:
             log_fn("[Buff]   → 最低价或可购买数量无效，停止本次购买", "warn")
         return None
+
+    def price_was_declined(price: float) -> bool:
+        if declined_unit_price is None or price < declined_unit_price:
+            return False
+        if log_fn:
+            log_fn(f"[Buff] 单价 {price:.2f} 元未低于已放弃的 {declined_unit_price:.2f} 元，本轮跳过", "info")
+        return True
+
+    if price_was_declined(lowest_price):
+        return SKIP_NO_FAILED
     if log_fn:
         log_fn(f"[Buff]   → 最低价={lowest_price:.2f} 同价数量={count_at_lowest} 参考价={plan_price} 容忍={tolerance} 累计={acc:.2f} 目标={target_balance}", "info")
     if _affordable_quantity(target_balance, acc, lowest_price) < 1:
@@ -2180,6 +2195,8 @@ def lock_and_confirm_payment(
         orders = refreshed_orders
         _cache_buff_sell_orders(item, orders)
         lowest_price, count_at_lowest = count_lowest_price_orders(orders)
+        if price_was_declined(lowest_price):
+            return SKIP_NO_FAILED
         if lowest_price <= 0:
             if log_fn:
                 log_fn("[Buff]   → 锁单前刷新得到的最低价无效，停止本次购买", "warn")
