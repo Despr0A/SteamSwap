@@ -38,7 +38,7 @@ def test_region_sync_is_submitted_before_long_running_workers(monkeypatch):
     assert cleaned == [{"retention_days": 7}]
     assert submitted[0] == "sync_account_region"
     assert "session_keepalive_worker" in submitted
-    assert "receive_worker" in submitted
+    assert "receive_worker" not in submitted
     assert "listing_check_worker" not in submitted
     assert "runtime_log_maintenance_worker" in submitted
 

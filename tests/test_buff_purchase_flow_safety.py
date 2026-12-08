@@ -1099,6 +1099,7 @@ def test_successful_batch_records_reconciliation_identifiers(monkeypatch):
     assert paid == 20.0
     assert [record["bill_order_id"] for record in purchases] == ["bill-1", "bill-2"]
     assert all(record["batch_id"] == "batch-recorded" for record in purchases)
+    assert all("pending_receipt" not in record for record in purchases)
     assert [record["buff_sell_order_id"] for record in purchases] == ["sell-1", "sell-2"]
 
 
@@ -1572,6 +1573,7 @@ def test_automatic_shipping_prompt_is_disabled_by_default(monkeypatch):
     assert paid == 10.0
     assert client.shipping_calls == 0
     assert len(purchases) == 1
+    assert "pending_receipt" not in purchases[0]
 
 
 def test_opted_in_shipping_prompt_unknown_halts_after_recording(monkeypatch):

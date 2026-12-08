@@ -1756,7 +1756,6 @@ def _do_batch_wait_finalize_and_append(
                 "at": paid_at,
                 "payment_confirmed": True,
                 "purchase_ratio": round(price * STEAM_FEE_FACTOR / market_price, 4) if market_price and market_price > 0 else None,
-                "pending_receipt": True,
                 "batch_id": str(batch_id),
                 "buff_order_id": bill_order_id,
                 "bill_order_id": bill_order_id,
@@ -1991,7 +1990,6 @@ def _do_wait_payment_and_append(
         "at": paid_at,
         "payment_confirmed": True,
         "purchase_ratio": round(unit_price * STEAM_FEE_FACTOR / market_price, 4) if market_price and market_price > 0 else None,
-        "pending_receipt": True,
         "buff_order_id": str(order_id),
         "buff_sell_order_id": str(sell_order_id),
     }

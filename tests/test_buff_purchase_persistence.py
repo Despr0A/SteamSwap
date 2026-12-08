@@ -24,6 +24,7 @@ def test_purchase_round_trip_keeps_buff_reconciliation_ids(monkeypatch, tmp_path
     )
 
     [saved] = database.db_get_purchases()
+    assert saved["pending_receipt"] is True
     assert saved["buff_order_id"] == "bill-1"
     assert saved["buff_sell_order_id"] == "sell-1"
     assert saved["batch_id"] == "batch-1"
